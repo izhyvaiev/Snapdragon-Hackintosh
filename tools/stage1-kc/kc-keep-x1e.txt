@@ -56,3 +56,5 @@ com.apple.driver.AppleHIDMouse
 com.apple.driver.AppleUSBHIDMouse
 com.apple.driver.AppleHIDKeyboard
 com.apple.driver.FairPlayIOKit
+# USB webcams (UVC): without it every camera interface waits forever for this module
+com.apple.UVCService
