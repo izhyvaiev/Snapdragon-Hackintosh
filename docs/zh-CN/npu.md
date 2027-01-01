@@ -138,7 +138,7 @@
 
 ## 1. Linux 编译与离线验证
 
-按[安装指南](install.md)第 6.1、7 节使用本分支的 `26C60` 内核与驱动。先备份 ESP 和 GPT，只用一次性 BootNext，保留 Windows 和 Linux 回退项。不要写固件分区。默认 `legacy` 缺少此驱动。以下命令只生成本地文件。需要带 Hexagon 后端的 Clang、LLD、LLVM 工具、C++17、ASan、UBSan 和支持 v73 的 QEMU。
+按[安装指南](install.md)第 6.1、7 节使用本分支的 `26C60` 内核与驱动。先备份 ESP 和 GPT，只用一次性 BootNext，保留 Windows 和 Linux 回退项。不要写固件分区。默认 `legacy` 缺少此驱动。以下命令只生成本地文件。需要带 Hexagon 后端的 Clang、LLD、LLVM 工具、C++17、ASan、UBSan 和支持 v73 的 QEMU。Clang 21.1.8 会漏写 HVX 尾部数据，构建脚本会拒绝它，请用 23.1.7。
 
 ```bash
 git rev-parse HEAD
@@ -149,7 +149,7 @@ bash tools/cdsp-npu/tests/run-host.sh
 bash tools/cdsp-npu/tests/run-dwconv3-qemu.sh
 ```
 
-本次 Linux 实测使用 Clang 23.1.7、QEMU 11.1.3。两个 LOAD 段不重叠，模块 SHA-256 为 `5cd0c4ecb362420888a0d9aed492438cb92965db72056d55cfa6227b4d1c56fe`。CDSP 主机测试、30 项输出比对和 103 项卷积测试通过。其他工具链的摘要可能不同。模拟器无法验证硬件时序或 macOS 权限。
+本次 Linux 实测使用 Clang 23.1.7、QEMU 11.1.3。两个 LOAD 段不重叠，模块 SHA-256 为 `275b553c16decc463fdee175a06cabb97dc0aa3a4874b0cac913b82c1b57b509`。CDSP 主机测试、30 项输出比对和 189 项卷积、矩阵乘法、转置、softmax 与激活函数测试通过。其他工具链的摘要可能不同。模拟器无法验证硬件时序或 macOS 权限。
 
 ## 2. 在 Apple 芯片 Mac 上编译和签名
 
@@ -317,6 +317,22 @@ sudo sysctl debug.x1e_cdsp_irq=0
 sudo sysctl debug.x1e_cdsp_coherent=0
 sudo bash tools/cdsp-npu/runtime.sh restore
 ```
+
+<a id="autostart"></a>
+
+## 开机自动启动
+
+先按第 3 节用 `runtime.sh install` 装好运行库，不要做第 4 节的持久切换。做过的先运行 `rollback-aned.sh`。然后执行：
+
+```bash
+sudo bash tools/cdsp-npu/autostart/autostart.sh install
+sudo bash tools/cdsp-npu/autostart/autostart.sh start    # 立即启动，也可等下次登录
+bash tools/cdsp-npu/autostart/autostart.sh status        # 需要 admin 用户，或加 sudo
+```
+
+[启动脚本](../../tools/cdsp-npu/autostart/session.sh)等用户登录后，调用 `boot.sh` 完成等待和唯一一次 PAS 初始化，再依次启动 `x1e-npud`、确认 HMX 在线、切换两个 Apple 服务。切换只对本次开机有效，不写 launchd 的持久停用记录，也不留锁文件。任何一步失败都会恢复 Apple 服务。内核没有 CDSP 驱动、系统不是 26C* 时，脚本直接退出，不做任何改动。
+
+同一台机器有多个启动项，只想在 EL2 下启动 NPU 时，用 `install --el2-only`。日志在 `/var/log/x1e-npu.log`。`stop` 结束本次开机的 NPU 服务并恢复 Apple 服务，`restore` 先停止再删除安装的文件。更新运行库前先运行 `restore`，装好后再 `install`。实测机型为 83ED，26C60，EL2 内核，登录后约 1 分半钟可用。EL1 尚未实测。
 
 <a id="boot-guard"></a>
 
