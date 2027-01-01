@@ -138,7 +138,7 @@
 
 ## 1. Linux 編譯與離線驗證
 
-按[安裝指南](install.md)第 6.1、7 節使用本分支的 `26C60` 核心與驅動。先備份 ESP 和 GPT，只用一次性 BootNext，保留 Windows 和 Linux 回退項。不要寫韌體分割槽。預設 `legacy` 缺少此驅動。以下命令只生成本地檔案。需要帶 Hexagon 後端的 Clang、LLD、LLVM 工具、C++17、ASan、UBSan 和支援 v73 的 QEMU。
+按[安裝指南](install.md)第 6.1、7 節使用本分支的 `26C60` 核心與驅動。先備份 ESP 和 GPT，只用一次性 BootNext，保留 Windows 和 Linux 回退項。不要寫韌體分割槽。預設 `legacy` 缺少此驅動。以下命令只生成本地檔案。需要帶 Hexagon 後端的 Clang、LLD、LLVM 工具、C++17、ASan、UBSan 和支援 v73 的 QEMU。Clang 21.1.8 會漏寫 HVX 尾端資料，建置指令碼會拒絕它，請用 23.1.7。
 
 ```bash
 git rev-parse HEAD
@@ -149,7 +149,7 @@ bash tools/cdsp-npu/tests/run-host.sh
 bash tools/cdsp-npu/tests/run-dwconv3-qemu.sh
 ```
 
-本次 Linux 實測使用 Clang 23.1.7、QEMU 11.1.3。兩個 LOAD 段不重疊，模組 SHA-256 為 `5cd0c4ecb362420888a0d9aed492438cb92965db72056d55cfa6227b4d1c56fe`。CDSP 主機測試、30 項輸出比對和 103 項卷積測試通過。其他工具鏈的摘要可能不同。模擬器無法驗證硬體時序或 macOS 權限。
+本次 Linux 實測使用 Clang 23.1.7、QEMU 11.1.3。兩個 LOAD 段不重疊，模組 SHA-256 為 `275b553c16decc463fdee175a06cabb97dc0aa3a4874b0cac913b82c1b57b509`。CDSP 主機測試、30 項輸出比對和 189 項卷積、矩陣乘法、轉置、softmax 與激活函式測試通過。其他工具鏈的摘要可能不同。模擬器無法驗證硬體時序或 macOS 權限。
 
 ## 2. 在 Apple 晶片 Mac 上編譯和簽署
 
@@ -317,6 +317,22 @@ sudo sysctl debug.x1e_cdsp_irq=0
 sudo sysctl debug.x1e_cdsp_coherent=0
 sudo bash tools/cdsp-npu/runtime.sh restore
 ```
+
+<a id="autostart"></a>
+
+## 開機自動啟動
+
+先依第 3 節用 `runtime.sh install` 裝好執行庫，不要做第 4 節的持久切換。做過的先執行 `rollback-aned.sh`。然後執行：
+
+```bash
+sudo bash tools/cdsp-npu/autostart/autostart.sh install
+sudo bash tools/cdsp-npu/autostart/autostart.sh start    # 立即啟動，也可等下次登入
+bash tools/cdsp-npu/autostart/autostart.sh status        # 需要 admin 使用者，或加 sudo
+```
+
+[啟動指令碼](../../tools/cdsp-npu/autostart/session.sh)等使用者登入後，呼叫 `boot.sh` 完成等待和唯一一次 PAS 初始化，再依序啟動 `x1e-npud`、確認 HMX 在線、切換兩個 Apple 服務。切換只對本次開機有效，不寫 launchd 的持久停用記錄，也不留鎖檔。任何一步失敗都會還原 Apple 服務。核心沒有 CDSP 驅動程式、系統不是 26C* 時，指令碼直接結束，不做任何變更。
+
+同一台機器有多個啟動項，只想在 EL2 下啟動 NPU 時，用 `install --el2-only`。日誌在 `/var/log/x1e-npu.log`。`stop` 結束本次開機的 NPU 服務並還原 Apple 服務，`restore` 先停止再刪除安裝的檔案。更新執行庫前先執行 `restore`，裝好後再 `install`。實測機型為 83ED，26C60，EL2 核心，登入後約 1 分半鐘可用。EL1 尚未實測。
 
 <a id="boot-guard"></a>
 

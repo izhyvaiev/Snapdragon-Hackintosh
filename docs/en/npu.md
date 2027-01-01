@@ -138,7 +138,7 @@ This Yoga already ran custom services. We restored the original bundle, runtime,
 
 ## 1. Linux build and offline tests
 
-Use the `26C60` kernel and drivers from this branch per [installation](install.md) steps 6.1 and 7. Back up the ESP and GPT first, keep Windows and Linux available and use one-shot BootNext only. Never write firmware partitions. The default `legacy` profile lacks this driver. The commands below create local files only. Install Clang with Hexagon support, LLD, LLVM tools, C++17, ASan, UBSan and QEMU with v73 support.
+Use the `26C60` kernel and drivers from this branch per [installation](install.md) steps 6.1 and 7. Back up the ESP and GPT first, keep Windows and Linux available and use one-shot BootNext only. Never write firmware partitions. The default `legacy` profile lacks this driver. The commands below create local files only. Install Clang with Hexagon support, LLD, LLVM tools, C++17, ASan, UBSan and QEMU with v73 support. Clang 21.1.8 drops the last HVX store of a tail, so the build script rejects it. Use 23.1.7.
 
 ```bash
 git rev-parse HEAD
@@ -149,7 +149,7 @@ bash tools/cdsp-npu/tests/run-host.sh
 bash tools/cdsp-npu/tests/run-dwconv3-qemu.sh
 ```
 
-Linux measurements with Clang 23.1.7 and QEMU 11.1.3 yielded non-overlapping LOAD segments, module SHA-256 `5cd0c4ecb362420888a0d9aed492438cb92965db72056d55cfa6227b4d1c56fe`, passing CDSP host tests, 30 comparator checks and 103 convolution cases. Other toolchains may produce different hashes. Emulation cannot validate hardware timing or macOS entitlements.
+Linux measurements with Clang 23.1.7 and QEMU 11.1.3 yielded non-overlapping LOAD segments, module SHA-256 `275b553c16decc463fdee175a06cabb97dc0aa3a4874b0cac913b82c1b57b509`, passing CDSP host tests, 30 comparator checks and 189 convolution, matrix, transpose, softmax and activation cases. Other toolchains may produce different hashes. Emulation cannot validate hardware timing or macOS entitlements.
 
 ## 2. Build and sign on an Apple silicon Mac
 
@@ -317,6 +317,22 @@ sudo sysctl debug.x1e_cdsp_irq=0
 sudo sysctl debug.x1e_cdsp_coherent=0
 sudo bash tools/cdsp-npu/runtime.sh restore
 ```
+
+<a id="autostart"></a>
+
+## Start the NPU at boot
+
+Install the runtime with `runtime.sh install` from section 3 and skip the persistent switch in section 4. If you already made that switch, run `rollback-aned.sh` first. Then:
+
+```bash
+sudo bash tools/cdsp-npu/autostart/autostart.sh install
+sudo bash tools/cdsp-npu/autostart/autostart.sh start    # now, or wait for the next login
+bash tools/cdsp-npu/autostart/autostart.sh status        # as an admin user, or with sudo
+```
+
+The [session script](../../tools/cdsp-npu/autostart/session.sh) waits for a login, then runs `boot.sh` for the settling time and the single PAS attempt. It starts `x1e-npud`, checks that HMX is online and only then switches the two Apple services. The switch lasts for the current boot. Nothing is written to launchd's persistent disabled state and no lock file is left behind. If any step fails, the Apple services are restored. On a kernel without the CDSP driver, or on a system other than 26C*, the script exits without changing anything.
+
+If the machine has several boot entries and only EL2 should start the NPU, use `install --el2-only`. The log is `/var/log/x1e-npu.log`. `stop` ends the NPU services for this boot and restores the Apple ones. `restore` stops them and removes the installed files. To update the runtime, run `restore` first and `install` again afterwards. Measured on the 83ED with 26C60 and an EL2 kernel, where the NPU is ready about a minute and a half after login. Not tested on EL1 yet.
 
 <a id="boot-guard"></a>
 
